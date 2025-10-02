@@ -15,6 +15,13 @@ const perkSchema = Joi.object({
   merchant: Joi.string().allow('')
 
 }); 
+const perkUpdateSchema = Joi.object({
+  title: Joi.string().min(2),               // optional for updates
+  description: Joi.string().allow(''),
+  category: Joi.string().valid('food','tech','travel','fitness','other'),
+  discountPercent: Joi.number().min(0).max(100),
+  merchant: Joi.string().allow('')
+});
 
   
 
@@ -70,9 +77,45 @@ export async function createPerk(req, res, next) {
 // TODO
 // Update an existing perk by ID and validate only the fields that are being updated 
 export async function updatePerk(req, res, next) {
-  
-}
+  try {
+    // validate only provided fields, using the update schema (no defaults)
+    const { value, error } = perkUpdateSchema.validate(req.body, {
+      abortEarly: false,
+      allowUnknown: false,
+      presence: "optional"
+    });
+    if (error) return res.status(400).json({ message: error.message });
 
+    // prevent empty update
+    if (Object.keys(value).length === 0) {
+      return res.status(400).json({ message: "No fields provided for update" });
+    }
+
+    // Build update object FROM the keys the client actually sent.
+    // This avoids injecting Joi/Mongoose defaults for omitted fields.
+    const updateFields = {};
+    for (const key of Object.keys(req.body)) {
+      // only copy validated keys (value only contains validated fields)
+      if (Object.prototype.hasOwnProperty.call(value, key)) {
+        updateFields[key] = value[key];
+      }
+    }
+
+    const updatedPerk = await Perk.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateFields },
+      { new: true, runValidators: true }
+    );
+
+    if (!updatedPerk) return res.status(404).json({ message: "Perk not found" });
+
+    res.status(200).json({ perk: updatedPerk });
+  } catch (err) {
+    // duplicate index error handling if needed
+    if (err.code === 11000) return res.status(409).json({ message: "Duplicate perk for this merchant" });
+    next(err);
+  }
+}
 
 // Delete a perk by ID
 export async function deletePerk(req, res, next) {
